@@ -424,7 +424,7 @@ class Heap:
     def alloc(self, n: int, vm, fill=0) -> HeapObject:
         """Создать объект из n элементов (правила — глава 4, затем глава 6).
 
-        vm  передаётся, чтобы сборщик мог спросить у машины корни (vm.roots())
+        vm передаётся, чтобы сборщик мог спросить у машины корни (vm.roots())
         и номер текущей команды (vm.steps) для графика.
         """
         # TODO 4.3  Проверить n (число, 1…4096), создать HeapObject, обновить
@@ -558,12 +558,16 @@ class VM:
     def push(self, v):
         """Положить значение на стек. Больше STACK_LIMIT — VMError('переполнение стека')."""
         # TODO 3.3
+        if v>STACK_LIMIT:
+            raise VMError('переполнение стека')
         self.stack.append(v)
         raise NotImplementedError('Глава 3: VM.push')
 
     def pop(self):
         """Снять значение. Если стек не выше дна текущего кадра — VMError('стек пуст')."""
         # TODO 3.3  Дно — self.frame.base
+        if len(self.stack)==self.frame.base:
+            raise VMError('стек пуст')
         self.stack.pop()
 
         raise NotImplementedError('Глава 3: VM.pop')
@@ -604,13 +608,13 @@ class VM:
         if command is None:
             raise VMError(f'pc={self.pc:04X}: неизвестная команда 0x{hex(c.take(1)[0]).upper()[2:]}')
         if command[0] not in self.handlers:
-            raise VMError(f'pc={self.pc:04X}: неизвестная команда ')
+            raise VMError(f'pc={self.pc:04X}: неизвестная команда 0x{hex(c.take(1)[0]).upper()[2:]}')
         self.steps += 1
         self.pc = command[2]
         try:
-            self.handlers[command[0]]
+            self.handlers[command[0]](command[1])
         except VMError as e:
-            raise VMError(f'pc={pc:04X} DIV: {e}')
+            raise VMError(f'pc={self.pc:04X} DIV: {e}')
 
         raise NotImplementedError('Глава 3: VM.step')
 
@@ -642,6 +646,14 @@ class VM:
     #       b = self.pop_int()          # вершина — второй операнд!
     #       a = self.pop_int()
     #       self.push(wrap32(a + b))
+    def _binary(self,funct):
+        a=self.stack[-1]
+        b=self.stack[-2]
+        self.pop()
+        self.pop()
+        ans = wrap32(funct(a,b))
+        self.push(ans)
+
     def op_pop(self):
         self.pop()
 
@@ -650,60 +662,83 @@ class VM:
         self.push(a)
 
     def op_swap(self):
-        a=self.stack[-1]
-        b=self.stack[-2]
-        self.pop()
-        self.pop()
-        self.push(a)
-        self.push(b)
+        self._binary(lambda a, b: self.push(b), self.push(a))
 #Арифметика--------------------------------------------------------------------
     def op_add(self):
-        a=self.stack[-1]
-        b=self.stack[-2]
-        self.pop()
-        self.pop()
-        res=wrap32(a+b)
-        self.push(res)
+        self._binary(lambda a, b: a+b)
 
     def op_sub(self):
-        a=self.stack[-1]
-        b=self.stack[-2]
-        self.pop()
-        self.pop()
-        res=wrap32(a-b)
-        self.push(res)
+        self._binary(lambda a, b: a-b)
 
     def op_mul(self):
-        a=self.stack[-1]
-        b=self.stack[-2]
-        self.pop()
-        self.pop()
-        res=wrap32(a*b)
-        self.push(res)
+        self._binary(lambda a, b: a*b)
 
     def op_div(self):
-        a=self.stack[-1]
-        b=self.stack[-2]
-        self.pop()
-        self.pop()
-        res=java_div(a,b)
-        self.push(res)
+        self._binary(lambda a, b: java_div(a,b))
 
     def op_mod(self):
-        a=self.stack[-1]
-        b=self.stack[-2]
-        self.pop()
-        self.pop()
-        res=java_mod(a,b)
-        self.push(res)
+        self._binary(lambda a, b: java_mod(a,b))
 
     def op_neg(self):
         a=self.stack[-1]
         self.pop()
         a=-a
-        slef.push(a)
+        self.push(a)
 #Сравниения---------------------------------------------------------
-    def op_qe
+    def op_eq(self):
+        self._binary(lambda a, b: int(a==b))
+    def op_lt(self):
+        self._binary(lambda a, b: int(a<b))
+    def op_gt(self):
+        self._binary(lambda a, b: int(a>b))
+    def op_not(self):
+        a=self.stack[-1]
+        self.pop()
+        self.push(int(a==0))
+#Переменные----------------------------------------------------------
+    def op_load(self,i):
+        try:
+            self.push(self.frame.locals[i])
+        except IndexError:
+            raise VMError(f"Ошибка. не найдена локальная текущего кадра по {i}")
+
+    def op_store(self,i):
+        try:
+            self.frame.locals[i]=self.stack[-1]
+        except IndexError:
+            raise VMError(f"Ошибка. не найдена локальная текущего кадра по {i}")
+
+    def op_gload(self,i):
+        try:
+            self.push(self.globals[i])
+        except IndexError:
+            raise VMError(f"Ошибка. не найдена глобальная под адресом {i}")
+
+    def op_gstore(self,i):
+        try:
+            self.globals[i]=self.stack[-1]
+        except IndexError:
+            raise VMError(f"Ошибка. не найдена глобальная под адресом {i}")
+#управление----------------------------------------------------------------
+    def op_jmp(self,i):
+        self.pc=i
+
+    def op_jz(self,i):
+        if self.stack[-1]==0:
+            self.pc=i
+
+    def op_jnz(self,i):
+        if self.stack[-1]!=0:
+            self.pc=i
+#Ввод и вывод проверки--------------------------------------------------------
+    def op_print(self):
+        print(int(self.stack[-1]))
+
+    def op_printc(self):
+        s=int.to_bytes(self.stack[-1],2,'big')
+        ans=s.decode("utf-8")
+        print(ans)
+#----------------------------------------------------------------------------
 
 
 
