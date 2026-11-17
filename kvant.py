@@ -324,12 +324,6 @@ def disassemble(cart: Cartridge) -> str:
     return ans
 
 
-
-
-
-    raise NotImplementedError('Глава 2: disassemble')
-
-
 # ════════════════════════════════════════════════════════════════════════
 #  ГЛАВА 3.  32-битная арифметика «как в Java»
 # ════════════════════════════════════════════════════════════════════════
@@ -346,7 +340,6 @@ def wrap32(x: int) -> int:
     if sb[0]=="1":
         xb-=2**32
     return xb
-    raise NotImplementedError('Глава 3: wrap32')
 
 
 def java_div(a: int, b: int) -> int:
@@ -360,7 +353,7 @@ def java_div(a: int, b: int) -> int:
     if az != bz:
         div=-div
     return wrap32(div)
-    raise NotImplementedError('Глава 3: java_div')
+
 
 
 def java_mod(a: int, b: int) -> int:
@@ -370,7 +363,6 @@ def java_mod(a: int, b: int) -> int:
     bw=wrap32(b)
     mod=aw-bw*java_div(a, b)
     return wrap32(mod)
-    raise NotImplementedError('Глава 3: java_mod')
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -558,19 +550,19 @@ class VM:
     def push(self, v):
         """Положить значение на стек. Больше STACK_LIMIT — VMError('переполнение стека')."""
         # TODO 3.3
-        if v>STACK_LIMIT:
-            raise VMError('переполнение стека')
-        self.stack.append(v)
-        raise NotImplementedError('Глава 3: VM.push')
+        if len(self.stack)>STACK_LIMIT:
+            raise VMError(f'переполнение стека')
+        self.stack.append(wrap32(v))
+
 
     def pop(self):
         """Снять значение. Если стек не выше дна текущего кадра — VMError('стек пуст')."""
         # TODO 3.3  Дно — self.frame.base
         if len(self.stack)==self.frame.base:
             raise VMError('стек пуст')
-        self.stack.pop()
+        else:
+            self.stack.pop()
 
-        raise NotImplementedError('Глава 3: VM.pop')
 
     def pop_int(self) -> int:
         """Снять ЧИСЛО. Если там ссылка — VMError('ожидалось число')."""
@@ -580,7 +572,7 @@ class VM:
             return x
         else:
             raise VMError('ожидалось число')
-        raise NotImplementedError('Глава 3: VM.pop_int')
+
 
     def pop_ref(self) -> HeapObject:
         """Снять ССЫЛКУ на живой объект. Число — 'ожидалась ссылка';
@@ -607,16 +599,16 @@ class VM:
         c.pc=self.pc
         if command is None:
             raise VMError(f'pc={self.pc:04X}: неизвестная команда 0x{hex(c.take(1)[0]).upper()[2:]}')
-        if command[0] not in self.handlers:
+        elif command[0] not in self.handlers.keys():
             raise VMError(f'pc={self.pc:04X}: неизвестная команда 0x{hex(c.take(1)[0]).upper()[2:]}')
-        self.steps += 1
-        self.pc = command[2]
-        try:
-            self.handlers[command[0]](command[1])
-        except VMError as e:
-            raise VMError(f'pc={self.pc:04X} DIV: {e}')
-
-        raise NotImplementedError('Глава 3: VM.step')
+        else:
+            self.steps += 1
+            self.pc = command[2]
+            try:
+                self.handlers[command[0]](command[1])
+                return 0
+            except VMError as e:
+                raise VMError(f'pc={self.pc:04X} {command[0]}: {e}')
 
     # ── обработчики команд ──────────────────────────────────────────────
     # Каждый получает список операндов args (может быть пустым).
@@ -647,94 +639,100 @@ class VM:
     #       a = self.pop_int()
     #       self.push(wrap32(a + b))
     def _binary(self,funct):
-        a=self.stack[-1]
-        b=self.stack[-2]
-        self.pop()
-        self.pop()
+        b=self.pop_int()
+        a=self.pop_int()
         ans = wrap32(funct(a,b))
         self.push(ans)
 
-    def op_pop(self):
+
+    def op_pop(self,arg):
         self.pop()
 
-    def op_dup(self):
+    def op_dup(self,arg):
         a=self.stack[-1]
         self.push(a)
 
-    def op_swap(self):
-        self._binary(lambda a, b: self.push(b), self.push(a))
+    def op_swap(self,arg):
+        b = self.pop_int()
+        a = self.pop_int()
+        self.push(b)
+        self.push(a)
 #Арифметика--------------------------------------------------------------------
-    def op_add(self):
+    def op_add(self,arg):
         self._binary(lambda a, b: a+b)
 
-    def op_sub(self):
+    def op_sub(self,arg):
         self._binary(lambda a, b: a-b)
 
-    def op_mul(self):
+    def op_mul(self,arg):
         self._binary(lambda a, b: a*b)
 
-    def op_div(self):
+    def op_div(self,arg):
         self._binary(lambda a, b: java_div(a,b))
 
-    def op_mod(self):
+    def op_mod(self,arg):
         self._binary(lambda a, b: java_mod(a,b))
 
-    def op_neg(self):
+    def op_neg(self,arg):
         a=self.stack[-1]
         self.pop()
         a=-a
         self.push(a)
 #Сравниения---------------------------------------------------------
-    def op_eq(self):
+    def op_eq(self,arg):
         self._binary(lambda a, b: int(a==b))
-    def op_lt(self):
+    def op_lt(self,arg):
         self._binary(lambda a, b: int(a<b))
-    def op_gt(self):
+    def op_gt(self,arg):
         self._binary(lambda a, b: int(a>b))
-    def op_not(self):
+    def op_not(self,arg):
         a=self.stack[-1]
         self.pop()
         self.push(int(a==0))
 #Переменные----------------------------------------------------------
-    def op_load(self,i):
+    def op_load(self,arg):
+        i=arg[0]
         try:
             self.push(self.frame.locals[i])
         except IndexError:
             raise VMError(f"Ошибка. не найдена локальная текущего кадра по {i}")
 
-    def op_store(self,i):
+    def op_store(self,arg):
+        i = arg[0]
         try:
             self.frame.locals[i]=self.stack[-1]
         except IndexError:
             raise VMError(f"Ошибка. не найдена локальная текущего кадра по {i}")
 
-    def op_gload(self,i):
+    def op_gload(self,arg):
+        i=arg[0]
         try:
             self.push(self.globals[i])
         except IndexError:
             raise VMError(f"Ошибка. не найдена глобальная под адресом {i}")
 
-    def op_gstore(self,i):
+    def op_gstore(self,arg):
+        i=arg[0]
         try:
             self.globals[i]=self.stack[-1]
         except IndexError:
             raise VMError(f"Ошибка. не найдена глобальная под адресом {i}")
 #управление----------------------------------------------------------------
     def op_jmp(self,i):
-        self.pc=i
+        self.pc=i[0]
 
     def op_jz(self,i):
         if self.stack[-1]==0:
-            self.pc=i
+            self.pc=i[0]
 
     def op_jnz(self,i):
         if self.stack[-1]!=0:
-            self.pc=i
+            self.pc=i[0]
 #Ввод и вывод проверки--------------------------------------------------------
-    def op_print(self):
+    def op_print(self,arg):
         print(int(self.stack[-1]))
 
-    def op_printc(self):
+    def op_printc(self,arg):
         s=int.to_bytes(self.stack[-1],2,'big')
         ans=s.decode("utf-8")
         print(ans)
