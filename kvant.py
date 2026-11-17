@@ -746,6 +746,8 @@ class VM:
             raise VMError(f"ASSERT {arg[0]}: тест не пройден")
 #----------------------------------------------------------------------------
     def op_call(self, arg):
+        if len(self.frames)==10000:
+            raise VMError("ошибка глубины рекурсии")
         self.frames.append(Frame(self.pc, 0))
         arguments=[self.pop_int() for i in range(arg[1])]
         arguments.reverse()
@@ -757,8 +759,6 @@ class VM:
     def op_ret(self, arg):
         if len(self.frames)==1:
             raise VMError("RET из главной")
-        if len(self.frames)==10000:
-            raise VMError("слишком много шагов — похоже на бесконечный цикл")
         v=self.pop_int()
         while len(self.stack)>self.frames[-1].base:
             self.pop()
