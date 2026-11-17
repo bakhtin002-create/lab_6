@@ -606,9 +606,8 @@ class VM:
             self.pc = command[2]
             try:
                 self.handlers[command[0]](command[1])
-                return 0
             except VMError as e:
-                raise VMError(f'pc={self.pc:04X} {command[0]}: {e}')
+                raise VMError(f'pc={c.pc:04X} {command[0]}: {e}')
 
     # ── обработчики команд ──────────────────────────────────────────────
     # Каждый получает список операндов args (может быть пустым).
@@ -643,7 +642,6 @@ class VM:
         a=self.pop_int()
         ans = wrap32(funct(a,b))
         self.push(ans)
-
 
     def op_pop(self,arg):
         self.pop()
@@ -701,6 +699,7 @@ class VM:
         i = arg[0]
         try:
             self.frame.locals[i]=self.stack[-1]
+            self.op_pop([])
         except IndexError:
             raise VMError(f"Ошибка. не найдена локальная текущего кадра по {i}")
 
@@ -715,6 +714,7 @@ class VM:
         i=arg[0]
         try:
             self.globals[i]=self.stack[-1]
+            self.op_pop([])
         except IndexError:
             raise VMError(f"Ошибка. не найдена глобальная под адресом {i}")
 #управление----------------------------------------------------------------
@@ -722,20 +722,28 @@ class VM:
         self.pc=i[0]
 
     def op_jz(self,i):
-        if self.stack[-1]==0:
+        num=self.pop_int()
+        if num==0:
             self.pc=i[0]
 
     def op_jnz(self,i):
-        if self.stack[-1]!=0:
+        num=self.pop_int()
+        if num!=0:
             self.pc=i[0]
 #Ввод и вывод проверки--------------------------------------------------------
     def op_print(self,arg):
-        print(int(self.stack[-1]))
+        i=self.pop_int()
+        self.write(str(i))
 
     def op_printc(self,arg):
-        s=int.to_bytes(self.stack[-1],2,'big')
-        ans=s.decode("utf-8")
-        print(ans)
+        i=self.pop_int()
+        ans=chr(i)
+        self.write(ans)
+
+    def op_assert(self, arg):
+        i=self.pop_int()
+        if i==0:
+            raise VMError(f"ASSERT {arg[0]}: тест не пройден")
 #----------------------------------------------------------------------------
 
 
