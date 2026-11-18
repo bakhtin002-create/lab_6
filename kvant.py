@@ -424,7 +424,13 @@ class Heap:
         #           записать в self.log (vm.steps, self.used, 'alloc').
         # TODO 6.3  Перед созданием: если не no_limit и used + (n+1) > capacity —
         #           self.collect(vm); если места всё равно нет — VMError('OUT OF MEMORY').
-        raise NotImplementedError('Глава 4: Heap.alloc')
+        if 1<=n and n<=4096:
+            self.objects.append(HeapObject(n, fill))
+            self.used+=n
+            self.peak=max(self.used, self.peak)
+            self.allocated+=1
+        else:
+            raise VMError("Ошибка. индекс слишком большой")
 
     def collect(self, vm):
         """Сборка мусора «пометка и очистка» (mark & sweep). Глава 6."""
@@ -552,8 +558,10 @@ class VM:
         # TODO 3.3
         if len(self.stack)>STACK_LIMIT:
             raise VMError(f'переполнение стека')
-        self.stack.append(wrap32(v))
-
+        if type(v) is int:
+            self.stack.append(wrap32(v))
+        if type(v) is HeapObject:
+            self.stack.append(v)
 
     def pop(self):
         """Снять значение. Если стек не выше дна текущего кадра — VMError('стек пуст')."""
@@ -578,7 +586,11 @@ class VM:
         """Снять ССЫЛКУ на живой объект. Число — 'ожидалась ссылка';
         освобождённый объект — 'обращение к освобождённому объекту'."""
         # TODO 4.3
-        raise NotImplementedError('Глава 4: VM.pop_ref')
+        x=self.stack.pop()
+        if type(x) is HeapObject:
+            return x
+        else:
+            raise VMError('ожидалась ссылка')
 
     # ── ГЛАВА 3: главный цикл ───────────────────────────────────────────
     def step(self):
@@ -678,11 +690,23 @@ class VM:
         self.push(a)
 #Сравниения---------------------------------------------------------
     def op_eq(self,arg):
-        self._binary(lambda a, b: int(a==b))
+        a=self.stack[-1]
+        self.pop()
+        b=self.stack[-1]
+        self.pop()
+        if type(a) != type(b):
+            self.push(0)
+        elif type(a)==int:
+            self.push(int(a==b))
+        else:
+            self.push(int(a is b))
+
     def op_lt(self,arg):
         self._binary(lambda a, b: int(a<b))
+
     def op_gt(self,arg):
         self._binary(lambda a, b: int(a>b))
+
     def op_not(self,arg):
         a=self.stack[-1]
         self.pop()
@@ -722,14 +746,21 @@ class VM:
         self.pc=i[0]
 
     def op_jz(self,i):
-        num=self.pop_int()
-        if num==0:
-            self.pc=i[0]
+        num=self.stack[-1]
+        self.pop()
+        if type(num) == int:
+            if num == 0:
+                self.pc=i[0]
 
     def op_jnz(self,i):
-        num=self.pop_int()
-        if num!=0:
+        num=self.stack[-1]
+        self.pop()
+        if type(num) == int:
+            if num!=0:
+                self.pc=i[0]
+        else:
             self.pc=i[0]
+
 #Ввод и вывод проверки--------------------------------------------------------
     def op_print(self,arg):
         i=self.pop_int()
@@ -744,7 +775,7 @@ class VM:
         i=self.pop_int()
         if i==0:
             raise VMError(f"ASSERT {arg[0]}: тест не пройден")
-#----------------------------------------------------------------------------
+#4 глава----------------------------------------------------------------------------
     def op_call(self, arg):
         if len(self.frames)==10000:
             raise VMError("ошибка глубины рекурсии")
@@ -765,6 +796,42 @@ class VM:
         self.push(v)
         self.pc=self.frames[-1].ret
         self.frames.pop()
+
+    def op_new(self, arg):
+        n=self.pop_int()
+        self.heap.alloc(n, self, fill=0)
+        self.push(self.heap.objects[-1])
+
+    def op_getf(self, arg):
+        i=self.pop_int()
+        ref=self.pop_ref()
+        try:
+            x=ref.items[i]
+            self.push(x)
+        except IndexError:
+            raise VMError("Ошибка, индекс слишком большой для массива")
+
+    def op_setf(self, arg):
+        v=self.pop_int()
+        i=self.pop_int()
+        ref=self.pop_ref()
+        ref.items[i]=v
+
+    def op_len(self, arg):
+        ref=self.pop_ref()
+        self.push(len(ref.items))
+
+    def op_meminfo(self, arg):
+        i=arg[0]
+        match i:
+            case 0:
+                self.push(self.heap.alocated)
+            case 1:
+                self.push(self.heap.used)
+            case 2:
+                self.push(self.heap.peak)
+            case 3:
+                self.push(self.heap.used)
 
     # ── ГЛАВА 6: корни ──────────────────────────────────────────────────
     def roots(self):
