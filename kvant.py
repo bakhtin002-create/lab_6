@@ -220,9 +220,9 @@ OPCODES = {
     0x3B: ('PIX', ''),              #… x y c → …	Пиксель (x, y) получает цвет c.
     0x3C: ('ASSERT', 'w'),          #… v → …	Если v — число 0: остановка «ASSERT k: тест не пройден».
                                     #ЧТО?------------------------------------------------
-    0x40: ('X1', ''),               #
-    0x41: ('X2', ''),               #
-    0x42: ('X3', ''),               #
+    0x40: ('X1', ''),               # a - b
+    0x41: ('X2', ''),               #a ^ b xor
+    0x42: ('X3', ''),               #a & b and
 }
 
 OPERAND_SIZE = {'i': 4, 'b': 1, 'w': 2, 'a': 2,'': 0}
@@ -378,8 +378,16 @@ def java_mod(a: int, b: int) -> int:
 #
 # Пока команды нет в словаре, машина честно останавливается на ней
 # с ошибкой «неизвестная команда 0x40».
+def x1(a, b):
+    return wrap32(abs(a - b))
 
-HIDDEN = {}
+def x2(a, b):
+    return wrap32(a ^ b)
+
+def x3(a, b):
+    return wrap32(a & b)
+# -------------------------------------------
+HIDDEN = {"X1": x1, "X2": x2, "X3": x3}
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -481,6 +489,8 @@ class VM:
         self.trace = trace                        # печатать каждую команду (отладка)
         self.hidden = HIDDEN if hidden is None else hidden
         self.handlers = self._build_handlers()
+
+
 
     # ── готовые инструменты ─────────────────────────────────────────────
     def _build_handlers(self):
@@ -663,8 +673,8 @@ class VM:
         self.push(a)
 
     def op_swap(self,arg):
-        b = self.pop_int()
-        a = self.pop_int()
+        b = self.pop_obj()
+        a = self.pop_obj()
         self.push(b)
         self.push(a)
 #Арифметика--------------------------------------------------------------------
@@ -848,6 +858,8 @@ class VM:
             self.screen[y][x]=c
         except IndexError:
             raise VMError("Координаты за пределами экрана")
+
+
 
 
     # ── ГЛАВА 6: корни ──────────────────────────────────────────────────
