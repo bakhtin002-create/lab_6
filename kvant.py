@@ -426,7 +426,7 @@ class Heap:
         #           self.collect(vm); если места всё равно нет — VMError('OUT OF MEMORY').
         if 1<=n and n<=4096:
             self.objects.append(HeapObject(n, fill))
-            self.used+=n
+            self.used+=(n+1)
             self.peak=max(self.used, self.peak)
             self.allocated+=1
         else:
@@ -471,8 +471,8 @@ class VM:
         self.stack = []                           # стек операндов
         self.frames = [Frame(ret=-1, base=0)]     # кадр главной программы
         self.globals = [0] * cart.nglobals
-        cap = cart.heap if heap_capacity is None else heap_capacity
-        self.heap = Heap(cap, no_limit)
+        self.cap = cart.heap if heap_capacity is None else heap_capacity
+        self.heap = Heap(self.cap, no_limit)
         self.screen = [[0] * 32 for _ in range(32)]   # screen[y][x]
         self.out = []                             # всё, что напечатала программа
         self.steps = 0
@@ -776,11 +776,16 @@ class VM:
         if i==0:
             raise VMError(f"ASSERT {arg[0]}: тест не пройден")
 #4 глава----------------------------------------------------------------------------
+    def pop_obj(self):
+        x=self.stack[-1]
+        self.pop()
+        return x
+
     def op_call(self, arg):
         if len(self.frames)==10000:
             raise VMError("ошибка глубины рекурсии")
         self.frames.append(Frame(self.pc, 0))
-        arguments=[self.pop_int() for i in range(arg[1])]
+        arguments=[ self.pop_obj() for i in range(arg[1])]
         arguments.reverse()
         for i in range(len(arguments)):
             self.frames[-1].locals[i]=arguments[i]
@@ -827,13 +832,13 @@ class VM:
         i=arg[0]
         match i:
             case 0:
-                self.push(self.heap.allocated)
+                self.push(self.heap.gc_count)
             case 1:
                 self.push(self.heap.used)
             case 2:
                 self.push(self.heap.peak)
             case 3:
-                self.push(self.heap.used)
+                self.push(self.cap)
 
     def op_pix(self, arg):
         c=self.pop_int()
