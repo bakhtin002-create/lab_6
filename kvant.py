@@ -619,7 +619,7 @@ class VM:
             try:
                 self.handlers[command[0]](command[1])
             except VMError as e:
-                raise VMError(f'pc={c.pc:04X} {command[0]}: {e}')
+                raise VMError(f'pc={c.pc:04X} {command[0]}: {e} {self.stack}')
 
     # ── обработчики команд ──────────────────────────────────────────────
     # Каждый получает список операндов args (может быть пустым).
@@ -790,7 +790,8 @@ class VM:
     def op_ret(self, arg):
         if len(self.frames)==1:
             raise VMError("RET из главной")
-        v=self.pop_int()
+        v=self.stack[-1]
+        self.pop()
         while len(self.stack)>self.frames[-1].base:
             self.pop()
         self.push(v)
@@ -812,7 +813,8 @@ class VM:
             raise VMError("Ошибка, индекс слишком большой для массива")
 
     def op_setf(self, arg):
-        v=self.pop_int()
+        v=self.stack[-1]
+        self.pop()
         i=self.pop_int()
         ref=self.pop_ref()
         ref.items[i]=v
@@ -825,13 +827,23 @@ class VM:
         i=arg[0]
         match i:
             case 0:
-                self.push(self.heap.alocated)
+                self.push(self.heap.allocated)
             case 1:
                 self.push(self.heap.used)
             case 2:
                 self.push(self.heap.peak)
             case 3:
                 self.push(self.heap.used)
+
+    def op_pix(self, arg):
+        c=self.pop_int()
+        y=self.pop_int()
+        x=self.pop_int()
+        try:
+            self.screen[y][x]=c
+        except IndexError:
+            raise VMError("Координаты за пределами экрана")
+
 
     # ── ГЛАВА 6: корни ──────────────────────────────────────────────────
     def roots(self):
