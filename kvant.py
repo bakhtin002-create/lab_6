@@ -26,7 +26,7 @@ import os
 import sys
 import time
 from dataclasses import dataclass, field
-
+import matplotlib.pyplot as plt
 # Чтобы русские буквы нормально печатались в консоли Windows.
 try:
     sys.stdout.reconfigure(encoding='utf-8')
@@ -432,6 +432,12 @@ class Heap:
         #           записать в self.log (vm.steps, self.used, 'alloc').
         # TODO 6.3  Перед созданием: если не no_limit и used + (n+1) > capacity —
         #           self.collect(vm); если места всё равно нет — VMError('OUT OF MEMORY').
+        if not self.no_limit:
+            if self.used+n+1>vm.cap:
+                self.collect(vm)
+            if self.used + n + 1 > vm.cap:
+                raise VMError("OUT OF MEMORY")
+        self.log.append(tuple([vm.steps, self.used, "alloc"]))
         if 1<=n and n<=4096:
             self.objects.append(HeapObject(n, fill))
             self.used+=(n+1)
@@ -448,8 +454,31 @@ class Heap:
         #           3) очистка: непомеченные -> alive = False, вернуть их слоты,
         #              помеченным снять пометку
         #           4) запись в log (vm.steps, used, 'gc_after')
-        raise NotImplementedError('Глава 6: Heap.collect')
-
+        if not self.no_limit:
+            self.log.append(tuple([vm.steps, self.used, "gc_before"]))
+            todo=[i for i in vm.roots() if type(i)==HeapObject]
+            ln_past=0
+            while ln_past!=len(todo):
+                ln_past=len(todo)
+                for i in todo:
+                    if not i.marked:
+                       for item in i.items:
+                            if type(item)==HeapObject and item not in todo:
+                                todo.append(item)
+                    i.marked=True
+            ans=[]
+            self.gc_count += 1
+            for i in self.objects:
+                if i.marked==False:
+                    i.alive = False
+                    self.used=self.used-(len(i.items)+1)
+                    self.freed+=1
+                else:
+                    ans.append(i)
+            self.log.append(tuple([vm.steps, self.used, "gc_after"]))
+            for i in ans:
+                i.marked=False
+            self.objects=ans
 
 # ════════════════════════════════════════════════════════════════════════
 #  ГЛАВЫ 3–6.  Машина
@@ -598,7 +627,10 @@ class VM:
         # TODO 4.3
         x=self.stack.pop()
         if type(x) is HeapObject:
-            return x
+            if x.alive:
+                return x
+            else:
+                raise VMError("Ошибка. обращение к освобожденному объекту. ")
         else:
             raise VMError('ожидалась ссылка')
 
@@ -694,16 +726,13 @@ class VM:
         self._binary(lambda a, b: java_mod(a,b))
 
     def op_neg(self,arg):
-        a=self.stack[-1]
-        self.pop()
+        a=self.pop_int()
         a=-a
         self.push(a)
 #Сравниения---------------------------------------------------------
     def op_eq(self,arg):
-        a=self.stack[-1]
-        self.pop()
-        b=self.stack[-1]
-        self.pop()
+        a=self.pop_obj()
+        b=self.pop_obj()
         if type(a) != type(b):
             self.push(0)
         elif type(a)==int:
@@ -789,6 +818,9 @@ class VM:
     def pop_obj(self):
         x=self.stack[-1]
         self.pop()
+        if type(x)==HeapObject:
+            if not x.alive:
+                raise VMError("Ошибка. обращение к освобожденному объекту. ")
         return x
 
     def op_call(self, arg):
@@ -867,8 +899,10 @@ class VM:
         """Все значения, с которых сборщик начинает обход:
         стек операндов, локальные ВСЕХ кадров, глобальные."""
         # TODO 6.1  Удобно сделать генератором:  yield from self.stack  и т. д.
-        raise NotImplementedError('Глава 6: VM.roots')
-
+        yield from self.stack
+        for i in self.frames:
+            yield from i.locals
+        yield from self.globals
 
 def _short(v):
     return f'obj[{len(v.items)}]' if isinstance(v, HeapObject) else str(v)
@@ -906,7 +940,15 @@ def save_png(screen, path, scale=10):
 def plot_heap(log, capacity, path):
     """График занятости кучи (глава 6). По горизонтали — номер команды, по вертикали — used."""
     # TODO 6.4  matplotlib: точки из log, линия ёмкости (axhline), моменты сборок.
-    print('(график кучи ещё не написан — глава 6)')
+    steps=[i[0] for i in log]
+    used=[i[1] for i in log]
+    plt.plot(steps, used)
+    plt.xlabel("Номер команды")
+    plt.ylabel("общая емкость")
+    plt.axhline(y=capacity, color='r', label="максимальная допустимая емкость")
+    plt.title("График емкости в зависимости от номера команды")
+    plt.legend()
+    plt.savefig(path)
 
 
 BENCH_EXPECTED = 'БЕНЧМАРК: КОЛЛАЦ, N = 5000\nЛУЧШЕЕ n = 3711, ДЛИНА = 237\nСУММА ДЛИН = 387940\n'
